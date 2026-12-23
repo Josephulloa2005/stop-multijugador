@@ -1,0 +1,5 @@
+.env
+.env.*
+supabase-config.js
+supabase-config.local.js
+*.log

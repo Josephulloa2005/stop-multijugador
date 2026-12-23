@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f4f2ed">
+    <meta name="description" content="Crea una sala de STOP, invita amigos y juega en tiempo real desde distintos dispositivos.">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="stop-icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css">
+    <title>STOP! — Multijugador</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+    <script src="supabase-config.js" defer></script>
+    <script src="supabase-room.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a id="skip-link" class="skip-link" href="#setup-title">Saltar al contenido</a>
+    <main id="app-shell" class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#app-shell" aria-label="STOP, ir al encabezado">
+          <span class="brand-mark" aria-hidden="true">S!</span>
+          <span>STOP<span class="brand-period" aria-hidden="true">.</span></span>
+        </a>
+        <div class="topbar-actions">
+          <span class="topbar-note">El clásico juego de palabras</span>
+          <button id="btn-sound" class="icon-action" type="button" data-action="toggle-sound" aria-label="Silenciar sonidos" aria-pressed="true">
+            <span id="sound-icon" aria-hidden="true">♪</span>
+          </button>
+          <span id="connection-status" class="connection-status" role="status" aria-live="polite">Conectando</span>
+        </div>
+      </header>
+
+      <section id="app-intro" class="intro" aria-labelledby="app-title">
+        <p class="eyebrow">JUNTOS, AUNQUE ESTÉN LEJOS</p>
+        <h1 id="app-title">Una letra. Una sala. ¡STOP!</h1>
+        <p class="intro-copy">Crea una partida, comparte el código y juega en tiempo real desde cada dispositivo.</p>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+      <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="modal-title" aria-describedby="modal-message">
+        <form method="dialog" class="dialog-card">
+          <h2 id="modal-title">Confirmar</h2>
+          <p id="modal-message"></p>
+          <div class="dialog-actions">
+            <button id="modal-cancel" class="secondary-button" value="cancel">Cancelar</button>
+            <button id="modal-confirm" class="primary-button" value="confirm">Aceptar</button>
+          </div>
+        </form>
+      </dialog>
+
+      <section id="orientation-notice" class="orientation-notice" aria-labelledby="orientation-title">
+        <span class="rotate-icon" aria-hidden="true">↻</span>
+        <h2 id="orientation-title">Gira tu iPhone para jugar</h2>
+        <p>STOP está diseñado para jugar en horizontal. Si prefieres, también puedes continuar en vertical.</p>
+        <button class="secondary-button" type="button" data-action="dismiss-orientation">Continuar en vertical</button>
+      </section>
+
+      <section id="screen-setup" class="screen" aria-labelledby="setup-title">
+        <h2 id="setup-title" class="sr-only" tabindex="-1">Crear o unirse a una partida</h2>
+        <p id="backend-status" class="backend-status" role="status" aria-live="polite" hidden></p>
+
+        <section class="panel" aria-labelledby="identity-title">
+          <div class="section-heading">
+            <div>
+              <h2 id="identity-title">Tu nombre</h2>
+              <p class="section-description">Así te verán tus amigos en la sala.</p>
+            </div>
+          </div>
+          <label class="sr-only" for="player-name-input">Nombre de jugador</label>
+          <input id="player-name-input" class="wide-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Ej.: Valentina" required>
+        </section>
+
+        <section class="panel" aria-labelledby="categories-title">
+          <div class="section-heading">
+            <div>
+              <h2 id="categories-title">Categorías</h2>
+              <p class="section-description">El anfitrión elige las categorías de la partida.</p>
+            </div>
+            <span id="active-cats-count" class="count-badge" role="status" aria-live="polite" aria-atomic="true">0 activas</span>
+          </div>
+          <form id="category-form" class="add-form">
+            <label class="sr-only" for="new-category-input">Nombre de la nueva categoría</label>
+            <input id="new-category-input" type="text" maxlength="28" placeholder="Ej.: Serie, marca, país" autocomplete="off" required>
+            <button class="icon-button" type="submit"><span aria-hidden="true">+</span><span class="sr-only">Agregar categoría</span></button>
+          </form>
+          <ul id="categories-list" class="categories-list" aria-label="Categorías disponibles"></ul>
+        </section>
+
+        <fieldset class="panel">
+          <legend class="sr-only">Letras para la partida</legend>
+          <div class="section-heading">
+            <div>
+              <h2 aria-hidden="true">Letras disponibles</h2>
+              <p class="section-description"><span id="available-letters-count" aria-live="polite" aria-atomic="true">0</span> listas para sortear.</p>
+            </div>
+            <button class="small-button" type="button" data-action="exclude-hard">Sin difíciles</button>
+          </div>
+          <div class="letter-actions">
+            <button class="subtle-button" type="button" data-action="select-letters" data-select="all">Todas</button>
+            <button class="subtle-button" type="button" data-action="select-letters" data-select="none">Ninguna</button>
+          </div>
+          <div id="letters-grid" class="letters-grid" role="group" aria-label="Selecciona las letras permitidas"></div>
+        </fieldset>
+
+        <fieldset class="panel">
+          <legend class="sr-only">Temporizador de la partida</legend>
+          <div class="section-heading">
+            <div>
+              <h2 aria-hidden="true">Temporizador</h2>
+              <p class="section-description">El mismo límite para todos los jugadores.</p>
+            </div>
+            <span id="timer-badge" class="timer-badge" role="status" aria-live="polite" aria-atomic="true">Sin límite</span>
+          </div>
+          <div class="timer-presets" role="group" aria-label="Duración de la ronda">
+            <button class="timer-button" type="button" data-action="timer-preset" data-seconds="0" aria-pressed="true">Libre</button>
+            <button class="timer-button" type="button" data-action="timer-preset" data-seconds="60" aria-pressed="false">60 s</button>
+            <button class="timer-button" type="button" data-action="timer-preset" data-seconds="90" aria-pressed="false">90 s</button>
+            <button class="timer-button" type="button" data-action="timer-preset" data-seconds="120" aria-pressed="false">120 s</button>
+          </div>
+          <div class="custom-timer-row">
+            <label for="custom-timer-input">Personalizado (segundos)</label>
+            <input id="custom-timer-input" type="number" inputmode="numeric" min="1" max="600" step="1" placeholder="Ej.: 45">
+          </div>
+        </fieldset>
+
+        <div class="room-actions">
+          <form id="create-room-form" class="panel room-form">
+            <h2>Crear sala</h2>
+            <p class="section-description">Serás el anfitrión y podrás iniciar las rondas.</p>
+            <button class="primary-button full-button" type="submit" disabled>Crear partida</button>
+          </form>
+          <form id="join-room-form" class="panel room-form">
+            <h2>Unirse a una sala</h2>
+            <p class="section-description">Pide a tu amigo el código de seis caracteres.</p>
+            <label class="sr-only" for="room-code-input">Código de la sala</label>
+            <input id="room-code-input" class="room-code-input" type="text" inputmode="text" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="CÓDIGO" pattern="[A-Fa-f0-9]{6}" required>
+            <button class="secondary-button full-button" type="submit" disabled>Unirme a la partida</button>
+          </form>
+        </div>
+        <p id="setup-message" class="form-message" role="status" aria-live="polite"></p>
+      </section>
+
+      <section id="screen-lobby" class="screen" aria-labelledby="lobby-title" hidden>
+        <section class="lobby-code-card">
+          <p class="eyebrow">COMPARTE ESTE CÓDIGO</p>
+          <h2 id="lobby-title">Sala <span id="lobby-room-code" class="room-code">------</span></h2>
+          <button class="secondary-button" type="button" data-action="copy-code">Copiar código</button>
+        </section>
+        <section class="panel" aria-labelledby="players-title">
+          <div class="section-heading">
+            <div>
+              <h2 id="players-title">Jugadores en la sala</h2>
+              <p class="section-description"><span id="lobby-player-count">0</span> conectados</p>
+            </div>
+            <span class="live-indicator"><span aria-hidden="true"></span> En vivo</span>
+          </div>
+          <ul id="lobby-player-list" class="player-list" aria-label="Jugadores"></ul>
+        </section>
+        <section class="panel" aria-labelledby="lobby-settings-title">
+          <h2 id="lobby-settings-title">Reglas de la partida</h2>
+          <p id="lobby-categories" class="lobby-detail"></p>
+          <p id="lobby-timer" class="lobby-detail"></p>
+        </section>
+        <p id="lobby-waiting" class="waiting-message" role="status" aria-live="polite"></p>
+        <button id="lobby-start-button" class="primary-button start-button" type="button" data-action="start-round" hidden>Iniciar partida <span aria-hidden="true">→</span></button>
+        <button class="text-button danger-text" type="button" data-action="leave-room">Salir de la sala</button>
+      </section>
+
+      <section id="screen-play" class="screen game-screen" aria-labelledby="play-title" hidden>
+        <section class="round-header-card">
+          <div class="round-heading">
+            <div id="active-letter-box" class="active-letter" aria-label="Letra de la ronda">A</div>
+            <div>
+              <p class="eyebrow">RONDA <span id="play-round-num">1</span></p>
+              <h2 id="play-title">Empiecen con <span id="play-letter-inline">A</span></h2>
+              <p id="play-room-code" class="section-description"></p>
+            </div>
+          </div>
+          <div class="timer-display-wrap">
+            <span class="timer-label">Tiempo</span>
+            <output id="play-timer-display" class="timer-display" aria-live="off">∞</output>
+            <span id="timer-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
+          </div>
+        </section>
+        <div class="play-layout">
+          <section class="panel answers-panel" aria-labelledby="answers-title">
+            <div class="section-heading">
+              <div>
+                <h2 id="answers-title">Tus respuestas</h2>
+                <p id="play-instructions" class="section-description">Las respuestas se comparten en vivo al detener la ronda.</p>
+              </div>
+            </div>
+            <div id="play-inputs-list" class="play-inputs-list"></div>
+          </section>
+          <aside class="panel live-players-panel" aria-labelledby="live-players-title">
+            <h2 id="live-players-title">Jugadores</h2>
+            <p id="play-player-count" class="section-description"></p>
+            <ul id="play-player-list" class="player-list" aria-label="Progreso de los jugadores"></ul>
+          </aside>
+        </div>
+        <div class="sticky-action-bar">
+          <button class="stop-button" type="button" data-action="stop-round"><span aria-hidden="true">✋</span> ¡STOP!</button>
+        </div>
+      </section>
+
+      <section id="screen-score" class="screen game-screen" aria-labelledby="score-title" hidden>
+        <section class="score-heading-card">
+          <div>
+            <p class="eyebrow">RONDA <span id="score-round-num">1</span> · LETRA <span id="score-letter">A</span></p>
+            <h2 id="score-title" tabindex="-1">Compara las respuestas</h2>
+          </div>
+          <div class="subtotal-box">
+            <span>Tu puntaje</span>
+            <output id="your-round-score" aria-live="polite" aria-atomic="true">0</output>
+          </div>
+        </section>
+        <ul class="points-legend" aria-label="Puntajes sugeridos">
+          <li><strong class="points-zero">0</strong> vacía o inválida</li>
+          <li><strong class="points-repeat">50</strong> repetida</li>
+          <li><strong class="points-unique">100</strong> única</li>
+          <li><strong class="points-bonus">200</strong> bonus</li>
+        </ul>
+        <div id="score-board" class="score-board"></div>
+        <p id="score-waiting" class="waiting-message" role="status" aria-live="polite"></p>
+        <div id="host-score-actions" class="score-action-bar" hidden>
+          <button class="secondary-button" type="button" data-action="next-round">Siguiente ronda <span aria-hidden="true">→</span></button>
+          <button class="primary-button" type="button" data-action="finish-game"><span aria-hidden="true">★</span> Finalizar partida</button>
+        </div>
+        <button class="text-button danger-text" type="button" data-action="leave-room">Salir de la sala</button>
+      </section>
+
+      <section id="screen-summary" class="screen" aria-labelledby="summary-title" hidden>
+        <section class="results-card">
+          <div class="result-icon" aria-hidden="true">★</div>
+          <p class="eyebrow">MARCADOR FINAL</p>
+          <h2 id="summary-title" tabindex="-1">¡Partida terminada!</h2>
+          <p class="results-caption"><span id="final-rounds-count">0 rondas jugadas</span> · Sala <span id="final-room-code"></span></p>
+          <button class="secondary-button" type="button" data-action="copy-code">Copiar código de sala</button>
+        </section>
+        <section class="panel" aria-labelledby="ranking-title">
+          <div class="section-heading">
+            <div>
+              <h2 id="ranking-title">Clasificación</h2>
+              <p class="section-description">Puntajes acumulados de todos los jugadores.</p>
+            </div>
+          </div>
+          <ol id="final-ranking" class="player-list ranking-list" aria-label="Clasificación final"></ol>
+        </section>
+        <section class="panel" aria-labelledby="history-title">
+          <h2 id="history-title">Historial de rondas</h2>
+          <div id="room-history" class="room-history"></div>
+        </section>
+        <div class="summary-actions">
+          <button class="primary-button" type="button" data-action="new-room">Crear otra sala</button>
+          <button class="secondary-button" type="button" data-action="leave-room">Volver al inicio</button>
+        </div>
+      </section>
+
+      <footer class="page-footer">Hecho para jugar en buena compañía <span aria-hidden="true">♥</span></footer>
+    </main>
+  </body>
+</html>
