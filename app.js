@@ -1,6 +1,7 @@
 const LETTERS = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ'.split('');
 const HARD_LETTERS = new Set(['K', 'Q', 'W', 'X', 'Y', 'Z']);
 const STORAGE_KEY = 'stop-multiplayer-v1';
+const OFFLINE_GAME_KEY = 'stop-offline-game-v1';
 const DEFAULT_CATEGORIES = ['Nombre', 'Apellido', 'Ciudad o país', 'Animal', 'Fruta o comida', 'Cosa', 'Color', 'Profesión'];
 const SCORE_PRESETS = [0, 50, 100, 200];
 const SCREEN_HEADINGS = {
@@ -57,6 +58,15 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function registerOfflineSupport() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  navigator.serviceWorker.register(new URL('service-worker.js', document.baseURI))
+    .catch((error) => {
+      console.error('No se pudo preparar el modo sin conexión.', error);
+      showToast('No se pudo instalar el acceso sin conexión. Puedes jugar mientras esta página siga abierta.');
+    });
+}
+
 function normalizeText(value) {
   return String(value ?? '').trim().toLocaleLowerCase('es')
     .normalize('NFD')
@@ -98,6 +108,7 @@ function saveLocalState() {
       soundEnabled: state.soundEnabled,
       roomId: state.roomId,
       roomCode: state.roomCode,
+      offlineGame: getOfflineGame(),
       currentScreen: state.currentScreen
     }));
   } catch (error) {
@@ -136,10 +147,37 @@ function loadLocalState() {
     state.soundEnabled = data.soundEnabled !== false;
     state.roomId = typeof data.roomId === 'string' ? data.roomId : null;
     state.roomCode = typeof data.roomCode === 'string' ? data.roomCode : '';
+    if (data.offlineGame?.room?.offline && Array.isArray(data.offlineGame.players) && Array.isArray(data.offlineGame.answers)) {
+      state.room = data.offlineGame.room;
+      state.players = data.offlineGame.players;
+      state.answers = data.offlineGame.answers;
+      state.roomId = state.room.id;
+      state.roomCode = state.room.code;
+    }
   } catch (error) {
     console.error('No se pudo leer la configuración local.', error);
     showToast('La configuración guardada está dañada; iniciaremos una nueva.');
     localStorage.removeItem(STORAGE_KEY);
+  }
+}
+
+function loadOfflineGame() {
+  try {
+    const saved = localStorage.getItem(OFFLINE_GAME_KEY);
+    if (!saved) return;
+    const game = JSON.parse(saved);
+    if (!game?.room?.offline || !Array.isArray(game.players) || !Array.isArray(game.answers)) {
+      throw new TypeError('Partida individual guardada inválida.');
+    }
+    state.room = game.room;
+    state.players = game.players;
+    state.answers = game.answers;
+    state.roomId = game.room.id;
+    state.roomCode = game.room.code;
+  } catch (error) {
+    console.error('No se pudo recuperar la partida individual.', error);
+    showToast('La partida individual guardada está dañada y no se pudo recuperar.');
+    localStorage.removeItem(OFFLINE_GAME_KEY);
   }
 }
 
@@ -217,12 +255,19 @@ function saveScreenState() {
       soundEnabled: state.soundEnabled,
       roomId: state.roomId,
       roomCode: state.roomCode,
+      offlineGame: getOfflineGame(),
       currentScreen: state.currentScreen
     }));
   } catch (error) {
     console.error('No se pudo guardar la sala localmente.', error);
     showToast('No se pudo guardar la sala en este dispositivo.');
   }
+}
+
+function getOfflineGame() {
+  return state.room?.offline
+    ? { room: state.room, players: state.players, answers: state.answers }
+    : null;
 }
 
 function showScreen(screenId, options = {}) {
@@ -317,7 +362,69 @@ function requireSupabase() {
 }
 
 function isHost() {
-  return Boolean(state.room && state.room.host_id === window.StopRoomService.userId);
+  return Boolean(state.room && state.room.host_id === currentPlayerId());
+}
+
+function currentPlayerId() {
+  return state.room?.offline ? 'solo-player' : window.StopRoomService?.userId;
+}
+
+function startSoloGame() {
+  setMessage('#setup-message', '');
+  const name = requirePlayerName();
+  if (!name) return;
+  const categories = state.categories.filter((category) => category.active).map((category) => category.name);
+  if (!categories.length) {
+    setMessage('#setup-message', 'Activa al menos una categoría.');
+    return;
+  }
+  if (!state.enabledLetters.length) {
+    setMessage('#setup-message', 'Selecciona al menos una letra.');
+    return;
+  }
+
+  window.StopRoomService?.unsubscribe();
+  state.roomId = `solo-${Date.now()}`;
+  state.roomCode = 'SOLO';
+  state.room = {
+    id: state.roomId,
+    code: state.roomCode,
+    offline: true,
+    host_id: 'solo-player',
+    status: 'lobby',
+    round_number: 0,
+    letter: null,
+    categories,
+    letters: [...state.enabledLetters],
+    used_letters: [],
+    played_letters: [],
+    timer_seconds: state.timerSeconds,
+    round_started_at: null,
+    scores_ready: false
+  };
+  state.players = [{ room_id: state.roomId, user_id: 'solo-player', name }];
+  state.answers = [];
+  answerDrafts.clear();
+  answerDraftRoomId = null;
+  answerDraftRound = null;
+  setConnectionStatus('Modo individual', 'connected');
+  persistOfflineGame();
+  routeRoom(null);
+}
+
+function persistOfflineGame() {
+  if (!state.room?.offline) return;
+  try {
+    localStorage.setItem(OFFLINE_GAME_KEY, JSON.stringify({
+      room: state.room,
+      players: state.players,
+      answers: state.answers
+    }));
+    saveScreenState();
+  } catch (error) {
+    console.error('No se pudo guardar la partida individual.', error);
+    showToast('No se pudo guardar la partida individual en este dispositivo.');
+  }
 }
 
 async function createRoom(event) {
@@ -473,6 +580,8 @@ function routeRoom(previousStatus) {
 function renderLobby() {
   if (!state.room) return;
   $('#lobby-room-code').textContent = state.room.code;
+  $('#lobby-code-label').textContent = state.room.offline ? 'PARTIDA INDIVIDUAL' : 'COMPARTE ESTE CÓDIGO';
+  $('#lobby-copy-code').hidden = Boolean(state.room.offline);
   $('#lobby-player-count').textContent = state.players.length;
   $('#lobby-categories').innerHTML = `<strong>Categorías:</strong> ${state.room.categories.map(escapeHtml).join(', ')}`;
   $('#lobby-timer').innerHTML = `<strong>Tiempo:</strong> ${state.room.timer_seconds ? `${state.room.timer_seconds} segundos por ronda` : 'sin límite'}`;
@@ -480,13 +589,14 @@ function renderLobby() {
     const online = state.onlineIds.includes(player.user_id);
     const host = player.user_id === state.room.host_id;
     return `<li class="player-row">
-      <span class="player-name">${escapeHtml(player.name)}${player.user_id === window.StopRoomService.userId ? ' (tú)' : ''}</span>
-      <span class="player-badge">${host ? 'Anfitrión' : online ? 'Conectado' : 'Desconectado'}</span>
+      <span class="player-name">${escapeHtml(player.name)}${player.user_id === currentPlayerId() ? ' (tú)' : ''}</span>
+      <span class="player-badge">${state.room.offline ? 'Individual' : host ? 'Anfitrión' : online ? 'Conectado' : 'Desconectado'}</span>
     </li>`;
   }).join('');
   $('#lobby-start-button').hidden = !isHost();
+  $('.live-indicator').hidden = Boolean(state.room.offline);
   $('#lobby-waiting').textContent = isHost()
-    ? 'Comparte el código. Cuando estén listos, inicia la primera ronda.'
+    ? state.room.offline ? 'Juega a tu ritmo. Tus respuestas y puntajes se guardan en este dispositivo.' : 'Comparte el código. Cuando estén listos, inicia la primera ronda.'
     : 'Esperando a que el anfitrión inicie la partida.';
 }
 
@@ -513,17 +623,20 @@ function renderPlayScreen() {
     answerDraftRound = state.room.round_number;
     answerDrafts.clear();
     state.room.categories.forEach((category) => {
-      answerDrafts.set(category, answerFor(window.StopRoomService.userId, category).answer || '');
+      answerDrafts.set(category, answerFor(currentPlayerId(), category).answer || '');
     });
   }
   $('#active-letter-box').textContent = state.room.letter;
   $('#active-letter-box').setAttribute('aria-label', `Letra ${state.room.letter}`);
   $('#play-letter-inline').textContent = state.room.letter;
   $('#play-round-num').textContent = state.room.round_number;
-  $('#play-room-code').textContent = `Sala ${state.room.code}`;
+  $('#play-room-code').textContent = state.room.offline ? 'Partida individual · guardado local' : `Sala ${state.room.code}`;
+  $('#play-instructions').textContent = state.room.offline
+    ? 'Tus respuestas se guardan en este dispositivo al detener la ronda.'
+    : 'Las respuestas se comparten en vivo al detener la ronda.';
   const answers = allRoundAnswers();
   $('#play-inputs-list').innerHTML = state.room.categories.map((category, index) => {
-    const row = answerFor(window.StopRoomService.userId, category, answers);
+    const row = answerFor(currentPlayerId(), category, answers);
     const answer = answerDrafts.get(category) ?? row.answer;
     return `<div class="answer-card" id="answer-card-${index}">
       <label for="answer-input-${index}">${escapeHtml(category)}</label>
@@ -534,7 +647,7 @@ function renderPlayScreen() {
     </div>`;
   }).join('');
   state.room.categories.forEach((category, index) => {
-    const row = answerFor(window.StopRoomService.userId, category, answers);
+    const row = answerFor(currentPlayerId(), category, answers);
     updateAnswerFeedback(index, answerDrafts.get(category) ?? row.answer);
   });
   renderPlayerProgress();
@@ -573,13 +686,14 @@ function handleAnswerInput(input) {
 }
 
 function ownAnswerRows() {
-  if (!state.room || !window.StopRoomService.userId) return [];
+  const playerId = currentPlayerId();
+  if (!state.room || !playerId) return [];
   return state.room.categories.map((category) => {
-    const row = answerFor(window.StopRoomService.userId, category);
+    const row = answerFor(playerId, category);
     return {
       room_id: state.room.id,
       round_number: state.room.round_number,
-      player_id: window.StopRoomService.userId,
+      player_id: playerId,
       category,
       answer: answerDrafts.get(category) ?? row.answer ?? '',
       points: Number(row.points) || 0
@@ -605,7 +719,12 @@ async function flushOwnAnswers() {
 }
 
 async function saveOwnAnswers() {
-  if (!state.room || !window.StopRoomService.userId || !state.room.round_number) return;
+  if (!state.room || !currentPlayerId() || !state.room.round_number) return;
+  if (state.room.offline) {
+    ownAnswerRows().forEach(mergeAnswer);
+    persistOfflineGame();
+    return;
+  }
   const savedRows = await window.StopRoomService.saveAnswers(ownAnswerRows());
   savedRows.forEach((saved) => mergeAnswer(saved));
 }
@@ -623,17 +742,19 @@ function renderPlayerProgress() {
   if (!state.room) return;
   const currentAnswers = allRoundAnswers();
   const activeCount = state.players.length;
-  $('#play-player-count').textContent = `${activeCount} ${activeCount === 1 ? 'jugador' : 'jugadores'} en la sala`;
+  $('#play-player-count').textContent = state.room.offline
+    ? 'Partida individual'
+    : `${activeCount} ${activeCount === 1 ? 'jugador' : 'jugadores'} en la sala`;
   $('#play-player-list').innerHTML = state.players.map((player) => {
-    const answeredCount = player.user_id === window.StopRoomService.userId
+    const answeredCount = player.user_id === currentPlayerId()
       ? state.room.categories.filter((category) => (answerDrafts.get(category) || '').trim()).length
       : currentAnswers.filter((answer) => answer.player_id === player.user_id && answer.answer.trim()).length;
-    const online = state.onlineIds.includes(player.user_id);
+    const online = state.room.offline || state.onlineIds.includes(player.user_id);
     const host = player.user_id === state.room.host_id;
     return `<li class="player-row">
-      <span class="player-name">${escapeHtml(player.name)}${player.user_id === window.StopRoomService.userId ? ' (tú)' : ''}</span>
+      <span class="player-name">${escapeHtml(player.name)}${player.user_id === currentPlayerId() ? ' (tú)' : ''}</span>
       <span class="player-progress">${answeredCount} de ${state.room.categories.length} respuestas</span>
-      <span class="player-badge">${host ? 'Anfitrión' : online ? 'En línea' : 'Desconectado'}</span>
+      <span class="player-badge">${state.room.offline ? 'Individual' : host ? 'Anfitrión' : online ? 'En línea' : 'Desconectado'}</span>
     </li>`;
   }).join('');
 }
@@ -695,8 +816,13 @@ async function startRound() {
       'Reiniciar letras',
       async () => {
         try {
-          await window.StopRoomService.updateRoom(state.roomId, { used_letters: [] });
-          await refreshRoomData();
+          if (state.room.offline) {
+            state.room.used_letters = [];
+            persistOfflineGame();
+          } else {
+            await window.StopRoomService.updateRoom(state.roomId, { used_letters: [] });
+            await refreshRoomData();
+          }
           const nextLetter = chooseNextLetter();
           if (nextLetter) await startRoundWithLetter(nextLetter);
         } catch (error) {
@@ -712,8 +838,33 @@ async function startRound() {
 
 async function startRoundWithLetter(letter) {
   try {
-    requireSupabase();
     await pendingScoreWrites;
+    if (state.room.offline) {
+      const previousStatus = state.room.status;
+      state.room.status = 'playing';
+      state.room.round_number += 1;
+      state.room.letter = letter;
+      state.room.used_letters.push(letter);
+      state.room.played_letters.push(letter);
+      state.room.round_started_at = new Date().toISOString();
+      state.room.scores_ready = false;
+      answerDraftRoomId = null;
+      answerDraftRound = null;
+      answerDrafts.clear();
+      state.answers.push(...state.players.flatMap((player) => state.room.categories.map((category) => ({
+        room_id: state.room.id,
+        round_number: state.room.round_number,
+        player_id: player.user_id,
+        category,
+        answer: '',
+        points: 0
+      }))));
+      persistOfflineGame();
+      routeRoom(previousStatus);
+      playTone(720, 0.12, 'triangle');
+      return;
+    }
+    requireSupabase();
     await window.StopRoomService.startRound(state.roomId, letter);
     await refreshRoomData();
     playTone(720, 0.12, 'triangle');
@@ -727,6 +878,16 @@ async function triggerStop(fromTimer = false) {
   stopTimer();
   try {
     await flushOwnAnswers();
+    if (state.room.offline) {
+      state.room.status = 'scoring';
+      state.room.scores_ready = false;
+      await applySuggestedScores();
+      persistOfflineGame();
+      routeRoom('playing');
+      playTone(520, 0.12, 'triangle', 0.14);
+      showToast(fromTimer ? 'Se acabó el tiempo. Revisa tus respuestas.' : '¡STOP! Revisa tus respuestas.');
+      return;
+    }
     const stopped = await window.StopRoomService.stopRound(state.roomId);
     if (!stopped) return;
     playTone(520, 0.12, 'triangle', 0.14);
@@ -769,6 +930,12 @@ async function applySuggestedScores() {
       }
       return { ...row, points };
     });
+    if (state.room.offline) {
+      updates.forEach(mergeAnswer);
+      state.room.scores_ready = true;
+      persistOfflineGame();
+      return;
+    }
     const saved = await window.StopRoomService.updateScores(updates);
     saved.forEach(mergeAnswer);
     await window.StopRoomService.updateRoom(state.roomId, { scores_ready: true });
@@ -825,10 +992,12 @@ function renderScoreScreen(preserveFocus = false) {
     </article>`;
   }).join('');
 
-  $('#your-round-score').textContent = playerRowsTotal(window.StopRoomService.userId, answers);
+  $('#your-round-score').textContent = playerRowsTotal(currentPlayerId(), answers);
   $('#host-score-actions').hidden = !isHost() || !state.room.scores_ready;
   $('#score-waiting').textContent = isHost()
-    ? state.room.scores_ready ? 'Ajusta los puntos si hace falta y continúa cuando estén listos.' : 'Calculando puntajes sugeridos…'
+    ? state.room.offline
+      ? 'Puntajes sugeridos listos. Puedes ajustarlos, jugar otra ronda o finalizar.'
+      : state.room.scores_ready ? 'Ajusta los puntos si hace falta y continúa cuando estén listos.' : 'Calculando puntajes sugeridos…'
     : 'Compara las respuestas con tus amigos. El anfitrión ajusta los puntajes y continúa la partida.';
   if (focus) {
     let target;
@@ -853,14 +1022,18 @@ function playerTotalScore(playerId) {
 
 function renderSummary() {
   if (!state.room) return;
-  $('#final-room-code').textContent = state.room.code;
+  $('#final-room-code').textContent = state.room.offline ? 'Individual' : state.room.code;
+  $('#summary-copy-code').hidden = Boolean(state.room.offline);
+  $('#ranking-description').textContent = state.room.offline
+    ? 'Tu puntuación acumulada en esta partida.'
+    : 'Puntajes acumulados de todos los jugadores.';
   const rounds = [...new Set(state.answers.map((answer) => Number(answer.round_number)))].filter(Number.isFinite).sort((a, b) => a - b);
   $('#final-rounds-count').textContent = `${rounds.length} ${rounds.length === 1 ? 'ronda jugada' : 'rondas jugadas'}`;
   const ranking = [...state.players].sort((a, b) => playerTotalScore(b.user_id) - playerTotalScore(a.user_id));
   $('#final-ranking').innerHTML = ranking.map((player, index) => `
     <li class="player-row">
       <span class="rank-position" aria-label="Puesto ${index + 1}">${index + 1}.</span>
-      <span class="player-name">${escapeHtml(player.name)}${player.user_id === window.StopRoomService.userId ? ' (tú)' : ''}</span>
+      <span class="player-name">${escapeHtml(player.name)}${player.user_id === currentPlayerId() ? ' (tú)' : ''}</span>
       <span class="player-total">${playerTotalScore(player.user_id)} puntos</span>
     </li>
   `).join('');
@@ -901,14 +1074,26 @@ async function leaveRoom() {
     return;
   }
   openModal(
-    '¿Salir de la sala?',
+    state.room.offline ? '¿Terminar la partida individual?' : '¿Salir de la sala?',
     isHost()
-      ? 'La partida se cerrará para todos los jugadores. El historial quedará guardado en la sala.'
+      ? state.room.offline
+        ? 'El marcador final quedará guardado en este dispositivo.'
+        : 'La partida se cerrará para todos los jugadores. El historial quedará guardado en la sala.'
       : 'Dejarás de ver la partida en este dispositivo. El anfitrión y el historial no se borrarán.',
-    isHost() ? 'Cerrar sala' : 'Salir',
+    isHost() ? state.room.offline ? 'Finalizar' : 'Cerrar sala' : 'Salir',
     async () => {
       try {
         stopTimer();
+        if (state.room.offline) {
+          if (state.room.status !== 'finished') {
+            await finishGame();
+          } else {
+            clearRoomState();
+            renderSetup();
+            showScreen('setup');
+          }
+          return;
+        }
         if (isHost() && state.room.status !== 'finished') {
           await window.StopRoomService.updateRoom(state.roomId, { status: 'finished' });
         }
@@ -925,6 +1110,14 @@ async function leaveRoom() {
 }
 
 function clearRoomState() {
+  if (state.room?.offline) {
+    try {
+      localStorage.removeItem(OFFLINE_GAME_KEY);
+    } catch (error) {
+      console.error('No se pudo borrar la partida individual guardada.', error);
+      showToast('No se pudo borrar la partida guardada de este dispositivo.');
+    }
+  }
   window.StopRoomService?.unsubscribe();
   state.room = null;
   state.roomId = null;
@@ -952,12 +1145,16 @@ function updateAnswerScore(playerId, category, points, rerender = true) {
     const card = input?.closest('.player-score-card');
     if (input) input.value = score;
     card?.querySelector('.player-total')?.replaceChildren(`${playerRowsTotal(playerId)} pts`);
-    if (playerId === window.StopRoomService.userId) {
+    if (playerId === currentPlayerId()) {
       $('#your-round-score').textContent = playerRowsTotal(playerId);
     }
     input?.closest('.scored-answer')?.querySelectorAll('[data-score-preset]').forEach((button) => {
       button.setAttribute('aria-pressed', String(Number(button.dataset.points) === score));
     });
+  }
+  if (state.room.offline) {
+    persistOfflineGame();
+    return;
   }
   pendingScoreWrites = pendingScoreWrites.then(() => window.StopRoomService.updateScores([{
     room_id: state.room.id,
@@ -976,6 +1173,12 @@ async function finishGame() {
   if (!isHost()) return;
   try {
     await pendingScoreWrites;
+    if (state.room.offline) {
+      state.room.status = 'finished';
+      persistOfflineGame();
+      routeRoom('scoring');
+      return;
+    }
     await window.StopRoomService.updateRoom(state.roomId, { status: 'finished' });
     await refreshRoomData();
   } catch (error) {
@@ -994,8 +1197,16 @@ function renderInitialSetup() {
 
 async function initialize() {
   loadLocalState();
+  loadOfflineGame();
   renderInitialSetup();
   updateSoundButton();
+  registerOfflineSupport();
+
+  if (state.room?.offline) {
+    setConnectionStatus('Modo individual', 'connected');
+    routeRoom(null);
+    return;
+  }
 
   try {
     setConnectionStatus('Conectando…');
@@ -1017,7 +1228,7 @@ async function initialize() {
     const config = window.STOP_CONFIG || {};
     const message = config.supabaseUrl && config.supabaseAnonKey
       ? `No se pudo conectar a Supabase: ${error.message}`
-      : 'Configura la URL del proyecto y la clave pública de Supabase para crear o unirte a salas. Consulta README.md.';
+      : 'El modo multijugador requiere configurar Supabase. También puedes jugar en solitario sin conexión.';
     setBackendReady(false, message);
   }
 }
@@ -1142,6 +1353,9 @@ document.addEventListener('click', (event) => {
     case 'copy-code':
       copyAndShareCode();
       break;
+    case 'start-solo':
+      startSoloGame();
+      break;
     case 'start-round':
     case 'next-round':
       startRound();
@@ -1174,6 +1388,11 @@ function initializeControls() {
 window.addEventListener('pagehide', () => {
   window.clearTimeout(answerSaveTimer);
   if (state.room?.status === 'playing') {
+    if (state.room.offline) {
+      ownAnswerRows().forEach(mergeAnswer);
+      persistOfflineGame();
+      return;
+    }
     const rows = ownAnswerRows();
     window.StopRoomService?.saveAnswers(rows).catch((error) => console.error('No se pudo guardar al salir.', error));
   }

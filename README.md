@@ -1,6 +1,6 @@
 # STOP! Multijugador
 
-Juego de STOP para partidas en tiempo real entre dispositivos. La interfaz está diseñada primero para jugar en horizontal y mantiene el marcador, las categorías y las respuestas sincronizados en una sala.
+Juego de STOP para jugar sin conexión en solitario o en tiempo real con amigos. La interfaz está diseñada primero para jugar en horizontal y guarda las partidas individuales en el dispositivo.
 
 ## Configurar Supabase
 
@@ -20,4 +20,4 @@ Para habilitar el multijugador, agrega las variables `SUPABASE_URL` y `SUPABASE_
 
 ## Jugar en iPhone
 
-Abre el enlace de Pages en Safari y, si quieres una experiencia de app, usa **Compartir → Añadir a pantalla de inicio**. El manifiesto solicita orientación horizontal; iOS puede ignorar esa solicitud en Safari, por lo que la app muestra una indicación para girar el dispositivo y permite continuar en vertical.
+Abre el enlace de Pages mientras tengas internet al menos una vez para que la app pueda guardar sus archivos sin conexión. Luego elige **Jugar sin conexión** para iniciar una partida individual; tus respuestas, rondas y puntaje quedan guardados en ese navegador. Para abrir la app sin conexión en iPhone, usa **Compartir → Añadir a pantalla de inicio**. El manifiesto solicita orientación horizontal; iOS puede ignorar esa solicitud en Safari, por lo que la app muestra una indicación para girar el dispositivo y permite continuar en vertical.

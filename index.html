@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#f4f2ed">
-    <meta name="description" content="Crea una sala de STOP, invita amigos y juega en tiempo real desde distintos dispositivos.">
+    <meta name="description" content="Juega STOP en solitario sin conexión o crea una sala para jugar con amigos en tiempo real.">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="manifest" href="manifest.webmanifest">
@@ -36,7 +36,7 @@
       <section id="app-intro" class="intro" aria-labelledby="app-title">
         <p class="eyebrow">JUNTOS, AUNQUE ESTÉN LEJOS</p>
         <h1 id="app-title">Una letra. Una sala. ¡STOP!</h1>
-        <p class="intro-copy">Crea una partida, comparte el código y juega en tiempo real desde cada dispositivo.</p>
+        <p class="intro-copy">Juega sin conexión por tu cuenta o crea una partida para competir con amigos en tiempo real.</p>
       </section>
 
       <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
@@ -140,15 +140,20 @@
             <input id="room-code-input" class="room-code-input" type="text" inputmode="text" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="CÓDIGO" pattern="[A-Fa-f0-9]{6}" required>
             <button class="secondary-button full-button" type="submit" disabled>Unirme a la partida</button>
           </form>
+          <section class="panel room-form solo-form" aria-labelledby="solo-title">
+            <h2 id="solo-title">Jugar en solitario</h2>
+            <p class="section-description">No necesitas internet. Tu partida y puntuación se guardan en este dispositivo.</p>
+            <button class="primary-button full-button" type="button" data-action="start-solo">Jugar sin conexión</button>
+          </section>
         </div>
         <p id="setup-message" class="form-message" role="status" aria-live="polite"></p>
       </section>
 
       <section id="screen-lobby" class="screen" aria-labelledby="lobby-title" hidden>
         <section class="lobby-code-card">
-          <p class="eyebrow">COMPARTE ESTE CÓDIGO</p>
+          <p id="lobby-code-label" class="eyebrow">COMPARTE ESTE CÓDIGO</p>
           <h2 id="lobby-title">Sala <span id="lobby-room-code" class="room-code">------</span></h2>
-          <button class="secondary-button" type="button" data-action="copy-code">Copiar código</button>
+          <button id="lobby-copy-code" class="secondary-button" type="button" data-action="copy-code">Copiar código</button>
         </section>
         <section class="panel" aria-labelledby="players-title">
           <div class="section-heading">
@@ -239,13 +244,13 @@
           <p class="eyebrow">MARCADOR FINAL</p>
           <h2 id="summary-title" tabindex="-1">¡Partida terminada!</h2>
           <p class="results-caption"><span id="final-rounds-count">0 rondas jugadas</span> · Sala <span id="final-room-code"></span></p>
-          <button class="secondary-button" type="button" data-action="copy-code">Copiar código de sala</button>
+          <button id="summary-copy-code" class="secondary-button" type="button" data-action="copy-code">Copiar código de sala</button>
         </section>
         <section class="panel" aria-labelledby="ranking-title">
           <div class="section-heading">
             <div>
               <h2 id="ranking-title">Clasificación</h2>
-              <p class="section-description">Puntajes acumulados de todos los jugadores.</p>
+              <p id="ranking-description" class="section-description">Puntajes acumulados de todos los jugadores.</p>
             </div>
           </div>
           <ol id="final-ranking" class="player-list ranking-list" aria-label="Clasificación final"></ol>
