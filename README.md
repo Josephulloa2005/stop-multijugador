@@ -14,16 +14,10 @@ La clave pública está pensada para estar en el navegador; el acceso se restrin
 
 ## GitHub Pages
 
-La rama pública actual contiene la aplicación, pero todavía no incluye el workflow de GitHub Pages. GitHub requiere autorizar el permiso OAuth `workflow` para publicar ese archivo; por ahora no hay un sitio desplegado.
+La app está publicada en https://josephulloa2005.github.io/stop-multijugador/. El workflow de GitHub Actions la actualiza al publicar cambios en `main`.
 
-Cuando el workflow esté publicado:
-
-1. Agrega las variables de Actions `SUPABASE_URL` y `SUPABASE_ANON_KEY` en **Settings → Secrets and variables → Actions → Variables**.
-2. En **Settings → Pages**, selecciona **GitHub Actions** como fuente de publicación.
-3. Publica cambios en la rama `main` o ejecuta manualmente **Publish STOP to GitHub Pages**. El workflow genera `supabase-config.js` durante el despliegue; las variables no se guardan en el repositorio.
-
-Sin esas variables, crear y unirse a salas no estará disponible.
+Para habilitar el multijugador, agrega las variables `SUPABASE_URL` y `SUPABASE_ANON_KEY` en **Settings → Secrets and variables → Actions → Variables**. El workflow genera `supabase-config.js` durante el despliegue; los valores no se guardan en el repositorio. Sin esas variables, el sitio carga, pero crear y unirse a salas no estará disponible.
 
 ## Jugar en iPhone
 
-Cuando Pages esté desplegado, abre su enlace en Safari y, si quieres una experiencia de app, usa **Compartir → Añadir a pantalla de inicio**. El manifiesto solicita orientación horizontal; iOS puede ignorar esa solicitud en Safari, por lo que la app muestra una indicación para girar el dispositivo y permite continuar en vertical.
+Abre el enlace de Pages en Safari y, si quieres una experiencia de app, usa **Compartir → Añadir a pantalla de inicio**. El manifiesto solicita orientación horizontal; iOS puede ignorar esa solicitud en Safari, por lo que la app muestra una indicación para girar el dispositivo y permite continuar en vertical.
