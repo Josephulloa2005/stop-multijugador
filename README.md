@@ -12,14 +12,18 @@ Juego de STOP para partidas en tiempo real entre dispositivos. La interfaz está
 
 La clave pública está pensada para estar en el navegador; el acceso se restringe mediante autenticación anónima y políticas RLS. No desactives RLS ni compartas claves secretas.
 
-## Publicar en GitHub Pages
+## GitHub Pages
 
-1. En el repositorio, agrega las variables de Actions `SUPABASE_URL` y `SUPABASE_ANON_KEY` en **Settings → Secrets and variables → Actions → Variables**.
+La rama pública actual contiene la aplicación, pero todavía no incluye el workflow de GitHub Pages. GitHub requiere autorizar el permiso OAuth `workflow` para publicar ese archivo; por ahora no hay un sitio desplegado.
+
+Cuando el workflow esté publicado:
+
+1. Agrega las variables de Actions `SUPABASE_URL` y `SUPABASE_ANON_KEY` en **Settings → Secrets and variables → Actions → Variables**.
 2. En **Settings → Pages**, selecciona **GitHub Actions** como fuente de publicación.
-3. Publica cambios en la rama `main` o ejecuta manualmente el workflow **Publish STOP to GitHub Pages**. El workflow genera `supabase-config.js` durante el despliegue; las variables no se guardan en el repositorio.
+3. Publica cambios en la rama `main` o ejecuta manualmente **Publish STOP to GitHub Pages**. El workflow genera `supabase-config.js` durante el despliegue; las variables no se guardan en el repositorio.
 
-Si las variables todavía no están configuradas, el sitio se publica, pero crear y unirse a salas no estará disponible.
+Sin esas variables, crear y unirse a salas no estará disponible.
 
 ## Jugar en iPhone
 
-Abre el enlace de Pages en Safari y, si quieres una experiencia de app, usa **Compartir → Añadir a pantalla de inicio**. El manifiesto solicita orientación horizontal; iOS puede ignorar esa solicitud en Safari, por lo que la app muestra una indicación para girar el dispositivo y permite continuar en vertical.
+Cuando Pages esté desplegado, abre su enlace en Safari y, si quieres una experiencia de app, usa **Compartir → Añadir a pantalla de inicio**. El manifiesto solicita orientación horizontal; iOS puede ignorar esa solicitud en Safari, por lo que la app muestra una indicación para girar el dispositivo y permite continuar en vertical.
